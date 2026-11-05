@@ -61,6 +61,8 @@ enum Store {
 
     /// One line per event, so we can later see which snacks get done and which get skipped.
     static func log(_ event: String, _ move: Move?) {
+        // A recorded tour isn't a real snack.
+        guard !CommandLine.arguments.contains("--demo-tour") else { return }
         let line: [String: String] = [
             "at": ISO8601DateFormatter().string(from: Date()), "event": event,
             "move": move?.title ?? "",
@@ -127,6 +129,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             showCard()
             goFull()
         }
+        if CommandLine.arguments.contains("--demo-tour") { tour() }
+    }
+
+    /// `--demo-tour` plays every moment once, for recording the motion: the card arrives, Begin, another move,
+    /// then a short countdown to done.
+    private func tour() {
+        showCard()
+        let steps: [(Double, () -> Void)] = [
+            (2, { [weak self] in self?.goFull() }),
+            (4.5, { [weak self] in self?.card?.swap() }),
+            (6.5, { [weak self] in self?.card?.start(seconds: 3) }),
+        ]
+        for (at, step) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + at, execute: step) }
     }
 
     private var isPaused: Bool {
@@ -202,7 +217,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let v = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(x: v.midX - size.width / 2, y: v.maxY - size.height - 12))
         }
-        fadeIn(panel)
+        fadeIn(panel, drop: 8)
         self.panel = panel
     }
 
@@ -211,40 +226,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         CommandLine.arguments.contains(where: { $0.hasPrefix("--demo") }) ? .readOnly : .none
     }
 
-    private func fadeIn(_ w: NSWindow) {
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// Fades a window in; `drop` also lowers it that many points into place, starting at once and settling.
+    private func fadeIn(_ w: NSWindow, drop: CGFloat = 0) {
+        let end = w.frame
+        let slide = drop != 0 && !reduceMotion
+        if slide { w.setFrame(end.offsetBy(dx: 0, dy: drop), display: false) }
         w.alphaValue = 0
         w.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup {
             $0.duration = 0.35
+            $0.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.45, 0.45, 1)
             w.animator().alphaValue = 1
+            if slide { w.animator().setFrame(end, display: true) }
         }
     }
 
-    private func fadeOut(_ w: NSWindow?) {
+    /// Fades a window out, a little quicker than it came; `rise` also lifts it that many points as it goes.
+    private func fadeOut(_ w: NSWindow?, rise: CGFloat = 0) {
+        guard let w else { return }
+        let slide = rise != 0 && !reduceMotion
         NSAnimationContext.runAnimationGroup(
             {
-                $0.duration = 0.3
-                w?.animator().alphaValue = 0
+                $0.duration = slide ? 0.24 : 0.3
+                $0.timingFunction = CAMediaTimingFunction(controlPoints: 0.5, 0, 0.7, 0.7)
+                w.animator().alphaValue = 0
+                if slide { w.animator().setFrame(w.frame.offsetBy(dx: 0, dy: rise), display: true) }
             },
-            completionHandler: { w?.orderOut(nil) })
+            completionHandler: { w.orderOut(nil) })
     }
 
     /// Yes: the small card goes and the snack fills the screen, countdown running.
     private func goFull() {
         guard let model = card, full == nil, let screen = NSScreen.main else { return }
         Store.log("start", model.move)
+        // The snack spreads out from where the card was, so it's clear where it came from.
+        var from: UnitPoint? = nil
+        if let card = panel?.frame, !reduceMotion {
+            let s = screen.frame
+            from = UnitPoint(x: (card.midX - s.minX) / s.width, y: 1 - (card.midY - s.minY) / s.height)
+        }
         fadeOut(panel)
         panel = nil
 
         let window = SnackWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.level = .screenSaver  // over the menu bar, the Dock and full-screen apps
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.sharingType = sharing
-        window.contentView = NSHostingView(rootView: SnackView(model: model))
+        window.contentView = NSHostingView(rootView: SnackView(model: model, revealFrom: from))
         window.setFrame(screen.frame, display: true)
         previousApp = NSWorkspace.shared.frontmostApplication
-        fadeIn(window)
+        if from == nil { fadeIn(window) } else { window.orderFrontRegardless() }
         window.makeKey()
         NSApp.activate(ignoringOtherApps: true)
         full = window
@@ -256,7 +292,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Store.log(outcome.rawValue, model.move)
         if outcome == .later { rhythm.snooze(TimeInterval(model.laterMinutes * 60)) } else { rhythm.reset() }
         card = nil
-        fadeOut(panel)
+        fadeOut(panel, rise: 6)
         panel = nil
         if let window = full {
             fadeOut(window)

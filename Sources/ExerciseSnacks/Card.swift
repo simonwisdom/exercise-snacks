@@ -50,12 +50,12 @@ final class CardModel: ObservableObject {
 
     func yes() { onYes() }
 
-    /// Starts (or restarts) the countdown for the current move.
-    func start() {
+    /// Starts (or restarts) the countdown for the current move; `seconds` shortens it, for `--demo-tour`.
+    func start(seconds: Int? = nil) {
         timer?.invalidate()
         stage = .running
-        remaining = move.seconds
-        endsAt = Date().addingTimeInterval(TimeInterval(move.seconds))
+        remaining = seconds ?? move.seconds
+        endsAt = Date().addingTimeInterval(TimeInterval(remaining))
         timer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.tickDown() }
     }
 
@@ -170,14 +170,68 @@ struct PromptView: View {
 struct SnackView: View {
     @ObservedObject var model: CardModel
     var figureAt: Double? = nil
+    /// Where on the screen the card was; the snack spreads out from there. Nil shows it whole at once.
+    var revealFrom: UnitPoint? = nil
+    @State private var revealed = false
+    /// The ring's one small bounce when the snack is done.
+    @State private var pop = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var finished: Bool { model.stage == .finished }
     private var progress: Double {
-        model.stage == .finished ? 1 : Double(model.move.seconds - model.remaining) / Double(max(1, model.move.seconds))
+        finished ? 1 : Double(model.move.seconds - model.remaining) / Double(max(1, model.move.seconds))
+    }
+
+    /// The old move goes quickly; the new one rises into place just after.
+    private var swapIn: AnyTransition {
+        reduceMotion
+            ? .identity
+            : .asymmetric(
+                insertion: .opacity.combined(with: .offset(y: 8))
+                    .animation(.timingCurve(0.2, 0.45, 0.45, 1, duration: 0.28).delay(0.08)),
+                removal: .opacity.animation(.timingCurve(0.5, 0, 0.7, 0.7, duration: 0.1)))
+    }
+
+    /// "done. back to it." settles in as the clock goes.
+    private var settle: AnyTransition {
+        reduceMotion
+            ? .identity
+            : .asymmetric(
+                insertion: .opacity.combined(with: .scale(scale: 1.04))
+                    .animation(.timingCurve(0.25, 0.5, 0.45, 1, duration: 0.34)),
+                removal: .opacity.animation(.timingCurve(0.5, 0, 0.7, 0.7, duration: 0.1)))
     }
 
     var body: some View {
-        GeometryReader { geo in screen(ring: min(420, geo.size.height * 0.4)) }
-            .environment(\.colorScheme, .dark)
+        GeometryReader { geo in
+            screen(ring: min(420, geo.size.height * 0.4))
+                .mask { spread(geo.size) }
+        }
+        .environment(\.colorScheme, .dark)
+        .onAppear {
+            guard revealFrom != nil, !reduceMotion else {
+                revealed = true
+                return
+            }
+            withAnimation(.timingCurve(0.2, 0.45, 0.45, 1, duration: 0.7)) { revealed = true }
+        }
+        .onChange(of: finished) { done in
+            guard done, !reduceMotion else { return }
+            withAnimation(.timingCurve(0.1, 0.9, 0.3, 1, duration: 0.16)) { pop = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                withAnimation(.timingCurve(0.25, 0.5, 0.45, 1, duration: 0.3)) { pop = false }
+            }
+        }
+    }
+
+    /// A circle that grows from where the card was until it covers the far corner.
+    private func spread(_ size: CGSize) -> some View {
+        let at = revealFrom ?? .center
+        let o = CGPoint(x: at.x * size.width, y: at.y * size.height)
+        let r = hypot(max(o.x, size.width - o.x), max(o.y, size.height - o.y)) + 2
+        return Circle().frame(width: 2 * r, height: 2 * r)
+            .scaleEffect(revealed || revealFrom == nil ? 1 : 0.001)
+            .position(o)
     }
 
     private func screen(ring: CGFloat) -> some View {
@@ -188,26 +242,37 @@ struct SnackView: View {
                 .stroke(Night.line.opacity(0.7), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.linear(duration: 0.25), value: progress)
+                .scaleEffect(pop ? 1.05 : 1)
                 .frame(width: ring, height: ring)
                 .accessibilityHidden(true)
             FigureView(figure: model.move.figure, at: figureAt, color: Night.ink, thin: true)
                 .frame(width: ring * 0.4, height: ring * 0.62)
                 .accessibilityLabel(model.move.title)
+                .id(model.move.title)
+                .transition(swapIn)
             VStack(spacing: 10) {
-                Text(model.move.title.lowercased())
-                    .font(.system(size: 22, weight: .light)).tracking(1.5)
-                    .foregroundStyle(Night.soft)
-                Text(model.move.text)
-                    .font(.system(size: 14, weight: .light))
-                    .foregroundStyle(Night.muted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 520)
+                VStack(spacing: 10) {
+                    Text(model.move.title.lowercased())
+                        .font(.system(size: 22, weight: .light)).tracking(1.5)
+                        .foregroundStyle(Night.soft)
+                    Text(model.move.text)
+                        .font(.system(size: 14, weight: .light))
+                        .foregroundStyle(Night.muted)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 520)
+                }
+                .id(model.move.title)
+                .transition(swapIn)
                 Spacer()
-                Text(model.stage == .finished ? "done. back to it." : clock(model.remaining))
-                    .font(.system(size: model.stage == .finished ? 22 : 44, weight: .ultraLight).monospacedDigit())
-                    .tracking(3)
-                    .foregroundStyle(Night.soft)
-                    .accessibilityLabel(model.stage == .finished ? "Done" : "\(model.remaining) seconds left")
+                ZStack {
+                    Text(finished ? "done. back to it." : clock(model.remaining))
+                        .font(.system(size: finished ? 22 : 44, weight: .ultraLight).monospacedDigit())
+                        .tracking(3)
+                        .foregroundStyle(Night.soft)
+                        .accessibilityLabel(finished ? "Done" : "\(model.remaining) seconds left")
+                        .id(finished)
+                        .transition(settle)
+                }
                 HStack(spacing: 20) {
                     QuietButton(title: "another move  →", action: model.swap).keyboardShortcut(
                         .rightArrow, modifiers: [])
@@ -218,9 +283,13 @@ struct SnackView: View {
                     }
                     .buttonStyle(.plain).keyboardShortcut(.cancelAction)
                 }
-                .opacity(model.stage == .finished ? 0 : 1)
+                .opacity(finished ? 0 : 1)
+                .animation(reduceMotion ? nil : .timingCurve(0.5, 0, 0.7, 0.7, duration: 0.12), value: finished)
             }
             .padding(.vertical, 50)
         }
+        // The swaps above play only when the move or the stage changes, never on a redraw.
+        .animation(reduceMotion ? nil : .default, value: model.move.title)
+        .animation(reduceMotion ? nil : .default, value: finished)
     }
 }
