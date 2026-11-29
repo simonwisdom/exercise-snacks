@@ -162,3 +162,31 @@ final class MovesTests: XCTestCase {
             [nil, nil, "vigorous", nil, nil, "vigorous", nil, nil, "vigorous"])
     }
 }
+
+final class CalendarRuleTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private func event(from: Double, to: Double, people: Bool) -> CalendarEvent {
+        CalendarEvent(
+            start: now.addingTimeInterval(from * 60), end: now.addingTimeInterval(to * 60), withPeople: people)
+    }
+
+    func testASoloBlockInProgressDoesNotHoldSnacksBack() {
+        let block = event(from: -120, to: 360, people: false)
+        XCTAssertFalse(CalendarRule.soon([block], now: now, window: 300))
+    }
+
+    func testAMeetingWithPeopleInProgressHoldsSnacksBack() {
+        let call = event(from: -10, to: 20, people: true)
+        XCTAssertTrue(CalendarRule.soon([call], now: now, window: 300))
+    }
+
+    func testAnythingAboutToStartHoldsSnacksBack() {
+        XCTAssertTrue(CalendarRule.soon([event(from: 3, to: 60, people: false)], now: now, window: 300))
+        XCTAssertFalse(CalendarRule.soon([event(from: 8, to: 60, people: true)], now: now, window: 300))
+    }
+
+    func testAnEndInTheLastFewMinutesIsANaturalBreak() {
+        XCTAssertTrue(CalendarRule.justEnded([event(from: -60, to: -2, people: false)], now: now, window: 300))
+        XCTAssertFalse(CalendarRule.justEnded([event(from: -60, to: -8, people: false)], now: now, window: 300))
+    }
+}

@@ -1,6 +1,7 @@
 import EventKit
 import Foundation
 import Intents
+import SnackCore
 
 /// Reads the calendar to keep snacks out of the minutes before a meeting and to use the end of one.
 final class Meetings {
@@ -31,9 +32,9 @@ final class Meetings {
             end: now.addingTimeInterval(window), calendars: nil)
         let events = store.events(matching: range).filter {
             !$0.isAllDay && $0.status != .canceled && $0.availability != .free
-        }
-        let soon = events.contains { $0.startDate <= now.addingTimeInterval(window) && $0.endDate > now }
-        let ended = events.contains { $0.endDate <= now && $0.endDate > now.addingTimeInterval(-window) }
+        }.map { CalendarEvent(start: $0.startDate, end: $0.endDate, withPeople: $0.hasAttendees) }
+        let soon = CalendarRule.soon(events, now: now, window: window)
+        let ended = CalendarRule.justEnded(events, now: now, window: window)
         cached = (soon, ended && !soon)
         return cached
     }
