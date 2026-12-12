@@ -94,8 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var rhythm = Rhythm()
     private var timer: Timer?
-    private let meetings = Meetings()
-    /// Snack cards shown today, for the daily cap and to make every third one vigorous.
+    /// Snack cards shown today, to make every third one vigorous.
     private var shownToday = 0
     private var today = Calendar.current.startOfDay(for: Date())
     private var lastTick = Date()
@@ -114,10 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
-        Settings.register()
         shownToday = Store.events(since: today).filter { $0.event == "shown" }.count
-        if Settings.useCalendar { meetings.ask() }
-        Focus.ask()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
         // `--open-at-login` turns on Open at login once, for installing from the command line.
@@ -159,9 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             today = day
             shownToday = 0
         }
-        let hour = Calendar.current.component(.hour, from: now)
-        let quiet = Settings.isQuiet(hour: hour) || shownToday >= Settings.dailyCap
-        let signals = Mac.signals(meetings: meetings, quiet: quiet)
+        let signals = Mac.signals()
         if card != nil {
             // Nobody answered and they've stepped away: that was a break of its own.
             if rhythm.wasAway(signals), card?.stage == .offer { closeCard(.away) }
@@ -207,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         panel.sharingType = sharing
@@ -312,7 +306,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if card != nil {
             status = "Snack on screen"
         } else if rhythm.isDue {
-            status = "Snack due: waiting for a pause"
+            status = "Snack due: shows when you stop typing"
         } else {
             status = "Next snack after \(rhythm.minutesLeft) min of use"
         }
@@ -326,9 +320,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let off = Store.off().count
         if off > 0 { menu.addItem(item("Turn moves back on (\(off) off)", #selector(turnAllOn))) }
         menu.addItem(item("Share this week…", #selector(shareWeek)))
-        let calendar = item("Use calendar", #selector(toggleCalendar))
-        calendar.state = Settings.useCalendar ? .on : .off
-        menu.addItem(calendar)
         let login = item("Open at login", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
@@ -356,11 +347,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func turnAllOn() { Store.turnAllOn() }
-
-    @objc private func toggleCalendar() {
-        Settings.useCalendar.toggle()
-        if Settings.useCalendar { meetings.ask() }
-    }
 
     @objc private func shareWeek() {
         guard let button = statusItem.button else { return }

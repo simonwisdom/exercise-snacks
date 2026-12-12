@@ -25,14 +25,6 @@ final class RhythmTests: XCTestCase {
         XCTAssertTrue(r.tick(1, paused))
     }
 
-    func testNeverDuringACallOrFullScreen() {
-        var r = Rhythm()
-        _ = use(&r, seconds: 30 * 60, typing)
-        XCTAssertFalse(r.tick(1, Signals(idle: 6, micInUse: true)))
-        XCTAssertFalse(r.tick(1, Signals(idle: 6, fullScreen: true)))
-        XCTAssertTrue(r.tick(1, paused))
-    }
-
     func testSteppingAwayCountsAsABreak() {
         var r = Rhythm()
         _ = use(&r, seconds: 20 * 60, typing)
@@ -66,21 +58,10 @@ final class RhythmTests: XCTestCase {
         XCTAssertTrue(use(&r, seconds: 61, paused))
     }
 
-    func testHoldsOffForMeetingsFocusAndQuietHours() {
+    func testShowsAtAnyHourOfTheDay() {
         var r = Rhythm()
-        _ = use(&r, seconds: 30 * 60, typing)
-        XCTAssertFalse(r.tick(1, Signals(idle: 6, meetingSoon: true)))
-        XCTAssertFalse(r.tick(1, Signals(idle: 6, focusOn: true)))
-        XCTAssertFalse(r.tick(1, Signals(idle: 6, quiet: true)))
-        XCTAssertTrue(r.tick(1, paused))
-    }
-
-    func testEndOfMeetingBringsASnackForward() {
-        var r = Rhythm()
-        _ = use(&r, seconds: 15 * 60, typing)
-        XCTAssertFalse(r.tick(1, Signals(idle: 0.5, meetingJustEnded: true)))  // too early
-        _ = use(&r, seconds: 6 * 60, typing)
-        XCTAssertTrue(r.tick(1, Signals(idle: 0.5, meetingJustEnded: true)))  // within 10 min of due
+        _ = use(&r, seconds: 30 * 60, Signals(idle: 0.5, hour: 22))
+        XCTAssertTrue(r.tick(1, Signals(idle: 6, hour: 22)))
     }
 
     func testLunchBreakBringsAWalkForward() {
@@ -160,33 +141,5 @@ final class MovesTests: XCTestCase {
         XCTAssertEqual(
             (1...9).map { Moves.kind(forSnack: $0) },
             [nil, nil, "vigorous", nil, nil, "vigorous", nil, nil, "vigorous"])
-    }
-}
-
-final class CalendarRuleTests: XCTestCase {
-    private let now = Date(timeIntervalSince1970: 1_800_000_000)
-    private func event(from: Double, to: Double, people: Bool) -> CalendarEvent {
-        CalendarEvent(
-            start: now.addingTimeInterval(from * 60), end: now.addingTimeInterval(to * 60), withPeople: people)
-    }
-
-    func testASoloBlockInProgressDoesNotHoldSnacksBack() {
-        let block = event(from: -120, to: 360, people: false)
-        XCTAssertFalse(CalendarRule.soon([block], now: now, window: 300))
-    }
-
-    func testAMeetingWithPeopleInProgressHoldsSnacksBack() {
-        let call = event(from: -10, to: 20, people: true)
-        XCTAssertTrue(CalendarRule.soon([call], now: now, window: 300))
-    }
-
-    func testAnythingAboutToStartHoldsSnacksBack() {
-        XCTAssertTrue(CalendarRule.soon([event(from: 3, to: 60, people: false)], now: now, window: 300))
-        XCTAssertFalse(CalendarRule.soon([event(from: 8, to: 60, people: true)], now: now, window: 300))
-    }
-
-    func testAnEndInTheLastFewMinutesIsANaturalBreak() {
-        XCTAssertTrue(CalendarRule.justEnded([event(from: -60, to: -2, people: false)], now: now, window: 300))
-        XCTAssertFalse(CalendarRule.justEnded([event(from: -60, to: -8, people: false)], now: now, window: 300))
     }
 }
