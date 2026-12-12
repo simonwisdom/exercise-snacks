@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
         Settings.register()
         shownToday = Store.events(since: today).filter { $0.event == "shown" }.count
-        meetings.ask()
+        if Settings.useCalendar { meetings.ask() }
         Focus.ask()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
         RunLoop.main.add(timer!, forMode: .common)
@@ -326,6 +326,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let off = Store.off().count
         if off > 0 { menu.addItem(item("Turn moves back on (\(off) off)", #selector(turnAllOn))) }
         menu.addItem(item("Share this week…", #selector(shareWeek)))
+        let calendar = item("Use calendar", #selector(toggleCalendar))
+        calendar.state = Settings.useCalendar ? .on : .off
+        menu.addItem(calendar)
         let login = item("Open at login", #selector(toggleLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         menu.addItem(login)
@@ -353,6 +356,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func turnAllOn() { Store.turnAllOn() }
+
+    @objc private func toggleCalendar() {
+        Settings.useCalendar.toggle()
+        if Settings.useCalendar { meetings.ask() }
+    }
 
     @objc private func shareWeek() {
         guard let button = statusItem.button else { return }

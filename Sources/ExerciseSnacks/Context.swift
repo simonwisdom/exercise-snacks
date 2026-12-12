@@ -24,7 +24,7 @@ final class Meetings {
 
     /// Whether a meeting is on or about to start, and whether one just ended. Looked up once a minute.
     func state(_ now: Date = Date()) -> (soon: Bool, justEnded: Bool) {
-        guard allowed else { return (false, false) }
+        guard allowed, Settings.useCalendar else { return (false, false) }
         if now.timeIntervalSince(checked) < 60 { return cached }
         checked = now
         let range = store.predicateForEvents(
@@ -53,7 +53,9 @@ enum Focus {
 /// Settings with no menu of their own; change them with `defaults write com.simonwisdom.snacks …`.
 enum Settings {
     static func register() {
-        UserDefaults.standard.register(defaults: ["quietFrom": 19, "quietUntil": 7, "dailyCap": 10])
+        UserDefaults.standard.register(defaults: [
+            "quietFrom": 19, "quietUntil": 7, "dailyCap": 10, "useCalendar": false,
+        ])
     }
     /// No snacks from this hour…
     static var quietFrom: Int { UserDefaults.standard.integer(forKey: "quietFrom") }
@@ -61,6 +63,11 @@ enum Settings {
     static var quietUntil: Int { UserDefaults.standard.integer(forKey: "quietUntil") }
     /// At most this many snack cards a day.
     static var dailyCap: Int { UserDefaults.standard.integer(forKey: "dailyCap") }
+    /// Whether meetings hold snacks back. Off by default; the menu turns it on.
+    static var useCalendar: Bool {
+        get { UserDefaults.standard.bool(forKey: "useCalendar") }
+        set { UserDefaults.standard.set(newValue, forKey: "useCalendar") }
+    }
 
     static func isQuiet(hour: Int) -> Bool {
         quietFrom > quietUntil

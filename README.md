@@ -8,7 +8,8 @@ A macOS menu-bar app that offers a one-to-three-minute exercise snack after abou
 
 - After 30 minutes of use it waits for a pause in your typing, then shows a small card: **Skip**, **+5**, **+15** or
   **Begin**. Begin fills the screen with the move, a looping figure and a countdown.
-- It stays out of calls, full-screen apps, Focus, quiet hours (7pm–7am), meetings with other people and the five minutes before a
+- It stays out of calls, full-screen apps, Focus and quiet hours (7pm–7am). With **Use calendar** on in the menu (off
+  by default), it also stays out of meetings with other people and the five minutes before a
   meeting. The end of a meeting, or coming back from lunch, is a good moment for one.
 - Every third snack gets you out of breath; the rest are strength and mobility. **not for me** turns a
   move off.
